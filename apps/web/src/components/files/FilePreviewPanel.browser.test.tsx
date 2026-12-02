@@ -194,7 +194,6 @@ import {
   updateClientSettings,
 } from "~/hooks/useSettings";
 import { I18nProvider } from "~/i18n/I18nProvider";
-import { initializeI18n } from "~/i18n/initializeI18n";
 import { startI18n, whenLocaleReady } from "~/i18n/runtime";
 import { ensureLocalApi } from "~/localApi";
 import FilePreviewPanel from "./FilePreviewPanel";
@@ -594,6 +593,58 @@ describe("source file scroll", () => {
     state.diffWorkersReady = true;
     await screen.rerender(hostFile({ line: 82, requestId: 1 }));
     await vi.waitFor(lineIsCentered);
+  });
+
+  it("reveals a large file's requested line once the line arrives past the preview", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["text"] });
+    const lines = (count: number) =>
+      Array.from({ length: count }, (_, i) => `large ${i + 1}`).join("\n");
+    const download = Promise.withResolvers<Response>();
+    const requested = Promise.withResolvers<void>();
+    state.file = {
+      relativePath: "large.log",
+      contents: lines(100),
+      byteLength: 2_000_000,
+      truncated: true,
+    };
+    state.assetUrl = {
+      _tag: "Success",
+      url: "/assets/large.log",
+      expiresAt: Number.MAX_SAFE_INTEGER,
+    };
+    const realFetch = globalThis.fetch;
+    using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      if (new URL(String(input), location.href).pathname !== "/assets/large.log") {
+        return realFetch(input, init);
+      }
+      requested.resolve();
+      return download.promise;
+    });
+    const root = () => document.querySelector("diffs-container")?.shadowRoot;
+    const expectRevealed = (line: number) => {
+      const target = root()?.querySelector(`[data-line="${line}"]`);
+      expect(target?.hasAttribute("data-file-link-reveal")).toBe(true);
+      const box = target!.getBoundingClientRect();
+      const viewport = document
+        .querySelector<HTMLElement>(".file-preview-virtualizer")!
+        .getBoundingClientRect();
+      expect(box.top).toBeGreaterThanOrEqual(viewport.top);
+      expect(box.bottom).toBeLessThanOrEqual(viewport.bottom);
+    };
+
+    await using screen = await render(
+      sized(filePreview("large.log", null, { line: 100, requestId: 1 })),
+    );
+    await requested.promise;
+    await vi.waitFor(() => expectRevealed(100));
+
+    await screen.rerender(sized(filePreview("large.log", null, { line: 450, requestId: 2 })));
+    await vi.waitFor(() => expect(root()?.querySelector("[data-file-link-reveal]")).toBeNull());
+
+    download.resolve(new Response(`${lines(500)}\n`));
+    await vi.waitFor(() => expectRevealed(450));
   });
 
   it.each([
@@ -2142,14 +2193,14 @@ it("groups a truncated preview's byte count in the app language, not the browser
       byteLength: 2_345_678,
       truncated: true,
     };
-    await using screen = await render(<I18nProvider>{filePreview("flow.mmd")}</I18nProvider>);
+    await using screen = await render(<I18nProvider>{filePreview("flow.mmd")}</I18nProvider>, {
+      locale: false,
+    });
     const byteCount = () => /einer (\S+) Byte/.exec(screen.container.textContent ?? "")?.[1];
     await vi.waitFor(() => expect(byteCount()).toBe("2.345.678"));
   } finally {
     await setLanguage("en");
     __resetClientSettingsPersistenceForTests();
-    // Restore the GT fallback locale for tests that render without an I18nProvider.
-    initializeI18n(() => {});
   }
 });
 
@@ -2267,4 +2318,30 @@ it("selects only notebook content on Cmd/Ctrl+A", async () => {
   await userEvent.click(screen.getByText("Quarterly analysis notes."));
   await userEvent.keyboard(selectAllKey);
   expectNotebookOnlySelection();
+});
+
+it("does not carry the copied indicator to another file", async () => {
+  using _settings = setup();
+  state.file = {
+    relativePath: "alpha.txt",
+    contents: "alpha\n",
+    byteLength: 6,
+    truncated: false,
+  };
+  await using screen = await render(filePreview("alpha.txt"));
+  using _write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+
+  await screen.getByRole("button", { name: "Copy contents" }).click();
+  await expect.element(screen.getByRole("button", { name: "Copied" })).toBeVisible();
+
+  state.file = {
+    relativePath: "beta.txt",
+    contents: "beta\n",
+    byteLength: 5,
+    truncated: false,
+  };
+  await screen.rerender(filePreview("beta.txt"));
+  // Check immediately: polling assertions can wait out useCopyToClipboard's 2s reset timer.
+  expect(screen.getByRole("button", { name: "Copied" }).query()).toBeNull();
+  await expect.element(screen.getByRole("button", { name: "Copy contents" })).toBeVisible();
 });

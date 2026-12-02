@@ -5,7 +5,7 @@ import {
   displayLimitWindows,
 } from "@t3tools/shared/usageLimits";
 import { cursorUsageWindowDetails, formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
-import { T, useGT, useMessages } from "gt-react";
+import { part, plural, T, useGT, useMessages } from "gt-react";
 import { TicketIcon } from "lucide-react";
 
 import { barColor, PaceIcon } from "./UsageLimits";
@@ -58,9 +58,7 @@ function AccountCards({
                   <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
                     <TicketIcon className="size-3.5" aria-hidden />
                     <span>
-                      {gt("{count, plural, one {{count} reset} other {{count} resets}}", {
-                        count: credits,
-                      })}
+                      {gt`${plural({ count: credits }, { one: part`${{ count: credits }} reset`, other: part`${{ count: credits }} resets` })}`}
                     </span>
                   </span>
                 ) : null}
@@ -104,7 +102,7 @@ function AccountCards({
                       </div>
                       <div className="flex min-h-4 items-center justify-between gap-2 text-xs text-muted-foreground">
                         <span className="tabular-nums">
-                          {resetsIn ?? gt("Reset time not reported")}
+                          {resetsIn ?? gt`Reset time not reported`}
                         </span>
                         {window.pace ? <PaceIcon pace={window.pace} /> : null}
                       </div>
