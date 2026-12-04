@@ -382,8 +382,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const workLogExpandedByDefault = useClientSettings(
     (settings) => settings.workLogExpandedByDefault,
   );
+  const expandedEntries =
+    groupView?.state.expandedEntries ?? ctx.workGroupViewState.expandedEntries;
   const [expansionOverride, setExpansionOverride] = useState<boolean | undefined>(() =>
-    groupView?.state.expandedEntries.has(workEntry.id) ? true : undefined,
+    expandedEntries.has(workEntry.id) ? true : undefined,
   );
   const expanded =
     expansionOverride ??
@@ -392,13 +394,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const syncLayout = useSyncLayout();
   const toggleExpanded = () => {
     const next = !expanded;
-    if (groupView) {
-      groupView.onToggleEntry();
-      if (next) groupView.state.expandedEntries.add(workEntry.id);
-      else groupView.state.expandedEntries.delete(workEntry.id);
-    } else {
-      props.onToggleEntry?.();
-    }
+    if (groupView) groupView.onToggleEntry();
+    else props.onToggleEntry?.();
+    if (next) expandedEntries.add(workEntry.id);
+    else expandedEntries.delete(workEntry.id);
     setExpansionOverride(next);
     syncLayout();
   };
