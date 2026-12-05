@@ -935,6 +935,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       expandedGroups,
       worktreeSetupProps !== null && !setupTurnStarted ? null : activeWorkStartedAt,
       runlessWorkStartedAt !== null,
+      {},
       feedCache,
       { toolCallVisibility, revealedMessageId: null },
       m,
