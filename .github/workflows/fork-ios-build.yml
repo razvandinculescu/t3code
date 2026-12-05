@@ -164,6 +164,8 @@ jobs:
         run: |
           set -euo pipefail
           catalog=apps/mobile/ios/T3CodeFork/Images.xcassets
+          # Upstream #45139 dropped the launch-screen logo, so the imageset may have no PNGs.
+          shopt -s nullglob
           for image in "$catalog"/SplashScreenLogo.imageset/*.png; do
             sips -s format png "$image" --out "${image}.normalized.png"
             mv "${image}.normalized.png" "$image"
