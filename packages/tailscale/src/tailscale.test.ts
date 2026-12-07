@@ -1,23 +1,25 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientResponse } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NetService from "@t3tools/shared/Net";
 
 import {
   ensureTailscaleServe,
+  manageTailscaleServe,
   parseTailscaleServeRootHolders,
   parseTailscaleServeRoutesTo,
   parseTailscaleStatus,
   probeTailscaleHttpsEndpoint,
   readTailscaleStatus,
-  runTailscaleServe,
   TailscaleCommandExitError,
 } from "./tailscale.ts";
 
@@ -329,165 +331,109 @@ describe("tailscale", () => {
   });
 
   it.effect(
-    "recovers after a delayed daemon and recreates the mapping after a server restart",
-    () => {
-      const commands: ReadonlyArray<string>[] = [];
-      let attempts = 0;
-      let ownsRoute = true;
-      let localPort = 13773;
-      const layer = layerMockSpawner((_command, args) => {
-        commands.push(args);
-        if (args[0] === "status") return { stdout: tailscaleStatusJson };
-        if (args[1] === "status")
-          return {
-            stdout: JSON.stringify(
-              ownsRoute
-                ? {
-                    Web: {
-                      "desktop.tail.ts.net:8443": {
-                        Handlers: { "/": { Proxy: `http://127.0.0.1:${localPort}` } },
-                      },
-                    },
-                  }
-                : null,
-            ),
-          };
-        if (args.includes("--bg") && ++attempts <= 2) {
-          return { code: 1, stderr: "tailscaled is not running" };
-        }
-        return {};
-      });
-
-      return Effect.gen(function* () {
-        const first = yield* runTailscaleServe({ localPort: 13773, servePort: 8443 }).pipe(
-          Effect.scoped,
-          Effect.forkScoped,
+    "manageTailscaleServe preserves a live third-party route and takes over once that listener dies",
+    () =>
+      Effect.gen(function* () {
+        let otherLive = true;
+        let currentRoot: string | null = "http://127.0.0.1:9000";
+        const calls: Array<ReadonlyArray<string>> = [];
+        const layer = Layer.mergeAll(
+          layerMockSpawner((_command, args) => {
+            calls.push(args);
+            if (args[0] === "status") return { stdout: tailscaleStatusJson };
+            if (args[1] === "status") {
+              return {
+                stdout:
+                  currentRoot === null
+                    ? "{}"
+                    : JSON.stringify({
+                        TCP: { "8443": { HTTPS: true } },
+                        Web: {
+                          "desktop.tail.ts.net:8443": {
+                            Handlers: { "/": { Proxy: currentRoot } },
+                          },
+                        },
+                      }),
+              };
+            }
+            if (args[args.length - 1] === "off") {
+              currentRoot = null;
+            } else {
+              currentRoot = "http://127.0.0.1:3773";
+            }
+            return { stdout: "" };
+          }),
+          Layer.mock(NetService.NetService, {
+            hasListenerOnHost: (port) => Effect.succeed(port === 9000 ? otherLive : port === 3773),
+          }),
         );
-        yield* TestClock.adjust(0);
-        assert.equal(attempts, 1);
-        yield* TestClock.adjust("1 second");
-        assert.equal(attempts, 2);
-        yield* TestClock.adjust("2 seconds");
-        assert.equal(attempts, 3);
-        yield* TestClock.adjust("1 minute");
-        assert.equal(attempts, 3, "a working mapping must not cause repeated CLI spawns");
-        yield* Fiber.interrupt(first);
-        assert.deepEqual(commands.at(-1), ["serve", "--https=8443", "--set-path=/", "off"]);
 
-        localPort = 13774;
-        let rootHolder: "other" | "dead" | "ours" | "none" = "other";
-        const second = yield* runTailscaleServe({
-          localPort: 13774,
-          servePort: 8443,
-          rootHolder: Effect.sync(() => rootHolder),
-        }).pipe(Effect.scoped, Effect.forkScoped);
-        yield* TestClock.adjust(0);
-        assert.equal(attempts, 3, "another live server keeps its route");
-        rootHolder = "dead";
-        yield* TestClock.adjust("30 seconds");
-        assert.deepEqual(commands.at(-1), [
-          "serve",
-          "--bg",
-          "--https=8443",
-          "http://127.0.0.1:13774",
-        ]);
-        rootHolder = "ours";
-        yield* TestClock.adjust("1 minute");
-        assert.equal(attempts, 4, "a working route is left alone");
-        rootHolder = "none";
-        yield* TestClock.adjust("30 seconds");
-        assert.equal(attempts, 5, "a removed route is recreated");
-        yield* Fiber.interrupt(second);
-        assert.equal(commands.filter((args) => args.includes("off")).length, 2);
-        const replaced = yield* runTailscaleServe({ localPort: 13774, servePort: 8443 }).pipe(
-          Effect.scoped,
-          Effect.forkScoped,
+        const scope = yield* Scope.make("sequential");
+        yield* manageTailscaleServe({ localPort: 3773, servePort: 8443 }).pipe(
+          Scope.provide(scope),
+          Effect.provide(layer),
         );
-        yield* TestClock.adjust(0);
-        ownsRoute = false;
-        yield* Fiber.interrupt(replaced);
-        assert.equal(
-          commands.filter((args) => args.includes("off")).length,
-          2,
-          "a replaced route belongs to another service",
-        );
-      }).pipe(Effect.scoped, Effect.provide(layer));
-    },
-  );
+        assert.equal(currentRoot, "http://127.0.0.1:9000");
+        assert.isFalse(calls.some((args) => args.includes("--bg")));
 
-  it.effect(
-    "bounds retry delays and cancels recovery without deleting an unconfigured mapping",
-    () => {
-      const commands: ReadonlyArray<string>[] = [];
-      let attempts = 0;
-      const layer = layerMockSpawner((_command, args) => {
-        commands.push(args);
-        if (args.includes("--bg")) attempts++;
-        return { code: 1, stderr: "tailscaled is not running" };
-      });
+        otherLive = false;
+        yield* TestClock.adjust(Duration.seconds(30));
+        assert.equal(currentRoot, "http://127.0.0.1:3773");
 
-      return Effect.gen(function* () {
-        const fiber = yield* runTailscaleServe({ localPort: 13773, servePort: 8443 }).pipe(
-          Effect.scoped,
-          Effect.forkScoped,
-        );
-        yield* TestClock.adjust(0);
-        for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]) {
-          const previous = attempts;
-          yield* TestClock.adjust(delay - 1);
-          assert.equal(attempts, previous);
-          yield* TestClock.adjust(1);
-          assert.equal(attempts, previous + 1);
-        }
-        yield* Fiber.interrupt(fiber);
-        const stoppedCount = commands.length;
-        yield* TestClock.adjust("1 minute");
-        assert.equal(commands.length, stoppedCount);
-        assert.isFalse(commands.some((args) => args.includes("off")));
-      }).pipe(Effect.scoped, Effect.provide(layer));
-    },
-  );
-
-  it.effect("retries a timed-out configure command without blocking cancellation", () => {
-    let attempts = 0;
-    const layer = layerSpawner(
-      ChildProcessSpawner.make((command) => {
-        if (ChildProcess.isStandardCommand(command) && command.args[0] === "status") {
-          return Effect.succeed(mockHandle({ stdout: '{"Self":{"CapMap":{"https":[]}}}' }));
-        }
-        attempts++;
-        return Effect.succeed(neverFinishingMockHandle());
+        yield* Scope.close(scope, Exit.void);
+        assert.isNull(currentRoot);
       }),
-    );
+  );
 
-    return Effect.gen(function* () {
-      const fiber = yield* runTailscaleServe({ localPort: 13773, servePort: 8443 }).pipe(
-        Effect.scoped,
-        Effect.forkScoped,
+  it.effect("fork: manageTailscaleServe retries a failed start and recreates a removed route", () =>
+    Effect.gen(function* () {
+      let failedStarts = 1;
+      let currentRoot: string | null = null;
+      const layer = Layer.mergeAll(
+        layerMockSpawner((_command, args) => {
+          if (args[0] === "status") return { stdout: tailscaleStatusJson };
+          if (args[1] === "status") {
+            return {
+              stdout:
+                currentRoot === null
+                  ? "{}"
+                  : JSON.stringify({
+                      TCP: { "8443": { HTTPS: true } },
+                      Web: {
+                        "desktop.tail.ts.net:8443": { Handlers: { "/": { Proxy: currentRoot } } },
+                      },
+                    }),
+            };
+          }
+          if (args[args.length - 1] === "off") {
+            currentRoot = null;
+            return { stdout: "" };
+          }
+          if (failedStarts-- > 0) return { code: 1, stderr: "tailscaled is not running" };
+          currentRoot = "http://127.0.0.1:3773";
+          return { stdout: "" };
+        }),
+        Layer.mock(NetService.NetService, {
+          hasListenerOnHost: (port) => Effect.succeed(port === 3773),
+        }),
       );
-      yield* TestClock.adjust(0);
-      yield* TestClock.adjust("10 seconds");
-      assert.equal(attempts, 1);
-      yield* TestClock.adjust("1 second");
-      assert.equal(attempts, 2);
-      yield* Fiber.interrupt(fiber);
-    }).pipe(Effect.scoped, Effect.provide(layer));
-  });
-});
 
-function neverFinishingMockHandle() {
-  return ChildProcessSpawner.makeHandle({
-    pid: ChildProcessSpawner.ProcessId(1),
-    exitCode: Effect.never,
-    exitStatus: Effect.never,
-    isRunning: Effect.succeed(true),
-    kill: () => Effect.void,
-    unref: Effect.succeed(Effect.void),
-    stdin: Sink.drain,
-    stdout: Stream.empty,
-    stderr: Stream.empty,
-    all: Stream.empty,
-    getInputFd: () => Sink.drain,
-    getOutputFd: () => Stream.empty,
-  });
-}
+      const scope = yield* Scope.make("sequential");
+      yield* manageTailscaleServe({ localPort: 3773, servePort: 8443 }).pipe(
+        Scope.provide(scope),
+        Effect.provide(layer),
+      );
+      assert.isNull(currentRoot);
+
+      yield* TestClock.adjust(Duration.seconds(30));
+      assert.equal(currentRoot, "http://127.0.0.1:3773");
+
+      currentRoot = null;
+      yield* TestClock.adjust(Duration.seconds(30));
+      assert.equal(currentRoot, "http://127.0.0.1:3773");
+
+      yield* Scope.close(scope, Exit.void);
+      assert.isNull(currentRoot);
+    }),
+  );
+});
