@@ -3532,6 +3532,7 @@ it.each(["hideAll", "hideSuccessful"] as const)(
       null,
       false,
       undefined,
+      undefined,
       { toolCallVisibility, revealedMessageId: null },
     );
     expect(collapsed.find((row) => row.type === "run-fold")).toMatchObject({
@@ -3552,6 +3553,7 @@ it.each(["hideAll", "hideSuccessful"] as const)(
       null,
       false,
       undefined,
+      undefined,
       { toolCallVisibility, revealedMessageId: null },
     );
     expect(expanded.find((row) => row.type === "run-fold")).toMatchObject({
@@ -3571,6 +3573,7 @@ it.each(["hideAll", "hideSuccessful"] as const)(
       new Set(),
       null,
       false,
+      undefined,
       undefined,
       { toolCallVisibility, revealedMessageId: null },
     );

@@ -127,6 +127,7 @@ describe("runFoldExpansion", () => {
       new Set(),
       null,
       false,
+      {},
       cache,
     );
     const fold = collapsed.find((entry) => entry.type === "run-fold");
