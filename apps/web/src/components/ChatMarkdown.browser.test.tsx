@@ -269,6 +269,9 @@ it("reads from a clicked block or a selected point only while that reply is read
 
   const part = screen.getByText("part").element().firstChild;
   expect(part && readAloudSourceAt("reply", markdown, part, 2)).toBe(markdown.indexOf("part"));
+  // A list item's source range must not pull a later word back to the item's start.
+  const item = screen.getByText("Second item").element().firstChild;
+  expect(item && readAloudSourceAt("reply", markdown, item, 7)).toBe(markdown.lastIndexOf("item"));
   // Cells hold no whitespace between them; a cell's word must not run into its neighbors.
   const cell = screen.getByText("Edit", { exact: true }).element().firstChild;
   expect(cell && readAloudSourceAt("reply", markdown, cell, 0)).toBe(markdown.indexOf("Edit"));
@@ -774,6 +777,121 @@ describe("ChatMarkdown copy", () => {
     expect(chatMarkdownClipboardPayload(selection)?.text).toBe("items[0]*_");
   });
 
+  it("copies an image's literal character references as text", async () => {
+    setup();
+    await using screen = await renderText(
+      'See ![Q&amp;amp;A](missing.png "Use &amp;copy; here") now.',
+    );
+    const paragraph = screen.container.querySelector("p")!;
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const text = chatMarkdownClipboardPayload(selection)?.text;
+    expect(text).toBe('See ![Q\\&amp;A](missing.png "Use \\&copy; here") now.');
+    // Pasted back, the image reads as it did.
+    await using pasted = await renderText(text!);
+    expect(pasted.container.querySelector("p")!.textContent).toBe(paragraph.textContent);
+  });
+
+  const PIXEL =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+  function copiedMarkdown(container: HTMLElement): string | undefined {
+    const paragraph = container.querySelector("p")!;
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return chatMarkdownClipboardPayload(selection)?.text;
+  }
+
+  const imageSourceCases: ReadonlyArray<{
+    readonly label: string;
+    readonly markdown: string;
+    readonly copy: string;
+    readonly pastedCopy?: string;
+    readonly target?: string;
+    readonly theme?: "dark";
+  }> = [
+    {
+      label: "a literal character reference in a file name",
+      markdown: "See ![Shot](Q&amp;amp;A.png) now.",
+      copy: "![Shot](Q&amp;amp;A.png)",
+      target: "/tmp/project/Q&amp;A.png",
+    },
+    {
+      label: "an ordinary query ampersand in a URL",
+      markdown: "See ![Shot](https://example.com/a.png?a=1&b=2) now.",
+      copy: "![Shot](https://example.com/a.png?a=1&b=2)",
+    },
+    {
+      label: "a drive path with a space and parentheses",
+      markdown: String.raw`See ![Shot](<C:\My (Shots)\a.png>) now.`,
+      copy: String.raw`![Shot](<C:\My%20(Shots)\a.png>)`,
+      target: "C:/My (Shots)/a.png",
+    },
+    {
+      label: "a non-drive backslash in a theme image",
+      theme: "dark",
+      markdown: String.raw`See <picture><source media="(prefers-color-scheme: dark)" srcset="dir\.t3\shot.png"><img src="fallback.png" alt="Shot"></picture> now.`,
+      copy: String.raw`![Shot](dir\\.t3\\shot.png)`,
+      pastedCopy: "![Shot](dir%5C.t3%5Cshot.png)",
+      target: String.raw`/tmp/project/dir\.t3\shot.png`,
+    },
+  ];
+
+  it.each(imageSourceCases)(
+    "copies $label so the pasted image keeps its source",
+    async ({ markdown, copy, pastedCopy = copy, target, theme }) => {
+      setup();
+      if (theme !== undefined) appearance.value = theme;
+      const hostImageUrl = vi.fn((_path: string) => PIXEL);
+      const renderImageMessage = (text: string) =>
+        render(
+          <HostImageUrlContext value={hostImageUrl}>
+            <ChatMarkdown cwd="/tmp/project" text={text} />
+          </HostImageUrlContext>,
+        );
+      const copyAttribute = (container: HTMLElement) =>
+        container.querySelector("[data-markdown-copy]")?.getAttribute("data-markdown-copy");
+
+      await using screen = await renderImageMessage(markdown);
+      expect(copyAttribute(screen.container)).toBe(copy);
+      expect(copiedMarkdown(screen.container)).toBe(`See ${copy} now.`);
+
+      // Pasted back, the image still points at the same file.
+      await using pasted = await renderImageMessage(`See ${copy} now.`);
+      expect(copyAttribute(pasted.container)).toBe(pastedCopy);
+      expect(copiedMarkdown(pasted.container)).toBe(`See ${pastedCopy} now.`);
+      expect(new Set(hostImageUrl.mock.calls.map(([path]) => path))).toEqual(
+        target === undefined ? new Set() : new Set([target]),
+      );
+    },
+  );
+
+  it.each([
+    "See ![a\\*b\\*c](missing.png) now.",
+    "See ![the \\`config\\` file](missing.png) now.",
+    "See ![x \\~\\~old\\~\\~ y](missing.png) now.",
+    "See ![\\_draft\\_ shot](missing.png) now.",
+  ])("copies an image's literal emphasis and code marks as text: %s", async (source) => {
+    setup();
+    await using screen = await renderText(source);
+    const paragraph = screen.container.querySelector("p")!;
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const text = chatMarkdownClipboardPayload(selection)?.text;
+    // Pasted back, the image reads as it did.
+    await using pasted = await renderText(text!);
+    expect(pasted.container.querySelector("p")!.textContent).toBe(paragraph.textContent);
+  });
+
   it.each([
     {
       source: "10. First\n11. Second\n12. Third\n\nAfter.",
@@ -1044,5 +1162,22 @@ describe("ChatMarkdown copy of line breaks", () => {
 
       expect(chatMarkdownClipboardPayload(selection)?.text).toBe("first line\nsecond line");
     },
+  );
+});
+
+it("reads a list item's word from its text, not from a formula's TeX beside it", async () => {
+  settingsOverrides.mathRenderingEnabled = true;
+  const markdown = "- alpha $x$ x";
+  await using _screen = await render(
+    <div ref={readAloudHighlightRoot("reply")}>
+      <ChatMarkdown cwd={undefined} text={markdown} />
+    </div>,
+  );
+  const item = document.querySelector("li")!;
+  const last = [...item.childNodes].findLast(
+    (node) => node instanceof Text && node.data.includes("x"),
+  );
+  expect(last && readAloudSourceAt("reply", markdown, last, (last as Text).data.indexOf("x"))).toBe(
+    markdown.lastIndexOf("x"),
   );
 });
