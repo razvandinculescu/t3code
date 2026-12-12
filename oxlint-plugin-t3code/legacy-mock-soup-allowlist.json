@@ -110,6 +110,7 @@
   "apps/mobile/src/features/threads/git/GitCommitSheet.test.tsx",
   "apps/mobile/src/features/threads/git/GitConfirmSheet.test.tsx",
   "apps/mobile/src/features/threads/new-task-flow-provider.test.tsx",
+  "apps/mobile/src/features/threads/shellCommandHighlight.test.ts",
   "apps/mobile/src/features/threads/thread-inspector-navigation.test.tsx",
   "apps/mobile/src/features/threads/threadForkNavigation.test.ts",
   "apps/mobile/src/features/threads/use-composer-command-menu.select.test.tsx",

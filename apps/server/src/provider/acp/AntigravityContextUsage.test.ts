@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - create isolated native-format SQLite fixtures.
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";

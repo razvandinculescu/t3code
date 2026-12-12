@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - scans the real source tree on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- scans the real source tree on disk.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";

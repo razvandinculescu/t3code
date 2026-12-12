@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - read the native trajectory with a bounded read-only SQLite query.
 import * as NodeSqlite from "node:sqlite";
 import type { ThreadTokenUsageSnapshot } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";

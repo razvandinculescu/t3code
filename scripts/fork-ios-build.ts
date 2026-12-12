@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - validates Xcode's on-disk release output before CI publishes it.
+// oxlint-disable effecttsgo/node-builtin-import -- validates Xcode's on-disk release output before CI publishes it.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
