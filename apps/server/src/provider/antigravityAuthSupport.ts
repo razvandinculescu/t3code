@@ -286,13 +286,15 @@ export function antigravityUsageEnvironment(
     baseEnv.SSL_CERT_DIR === undefined
       ? { SSL_CERT_FILE: caBundlePath }
       : {}),
-    // The session's storage hint, so the copied instance token is read from its file. Without
-    // one, the hint would hide the CLI's own sign-in: over SSH the Linux CLI skips the keyring.
+    // The session's storage hints, so the copied instance token is read from its file. Without
+    // one, the hints would hide the CLI's own sign-in: over SSH the Linux CLI skips the keyring.
     ...(home === undefined
       ? {}
       : {
           HOME: home,
           USERPROFILE: home,
+          AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+          // Older runtimes predate AGY_CLI_FORCE_FILE_TOKEN_STORAGE.
           SSH_CONNECTION: baseEnv.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0",
         }),
     AGY_ACP_FORCE_FILE_STORAGE: "1",
@@ -331,6 +333,11 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
   for (const [link, target, type] of [
     [links[0], targets[0], directoryType],
     [links[1], targets[1], directoryType],
+    [
+      path.join(input.profileDirectory, "config", "rules"),
+      path.join(userGemini, "config", "rules"),
+      directoryType,
+    ],
     // File symlinks need elevation or Developer Mode on Windows, so config files are copied there.
     ...(input.platform === "win32"
       ? []
