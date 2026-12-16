@@ -2,7 +2,6 @@ import {
   ANTIGRAVITY_DEFAULT_MODEL,
   ProviderDriverKind,
   ProviderInstanceId,
-  type OrchestrationV2ProviderCapabilities,
   type ProviderSetupError,
   type ThreadTokenUsageSnapshot,
 } from "@t3tools/contracts";
@@ -48,6 +47,7 @@ import { watchAntigravityPromptOutcome } from "../../provider/acp/AntigravityTur
 import {
   antigravityApprovalOptions,
   antigravityApprovalPresentation,
+  antigravityChildToolSessionId,
   antigravitySwarmAddChildSessionId,
   antigravitySwarmAddModel,
   antigravityToolMayChangeOutlivingSubagents,
@@ -58,6 +58,7 @@ import {
   createAntigravityPromptSteerBoundary,
   extractAntigravityElicitationForm,
   extractAntigravityUserInputQuestion,
+  isAntigravityForwardedChildToolUpdate,
   makeAntigravityReadRepair,
   makeAntigravityUpdateStepsPlans,
   makeAntigravityUserInputResponse,
@@ -65,34 +66,15 @@ import {
 } from "../../provider/acp/AntigravityProtocol.ts";
 import { isAntigravitySignInRequiredError } from "../../provider/antigravityAuthSupport.ts";
 import {
-  AcpProviderCapabilities,
   makeAcpAdapter,
   type AcpAdapterFlavor,
   type AcpAdapterRuntimeInput,
 } from "@t3tools/provider-acp/server/adapter";
 
-const ANTIGRAVITY_PROVIDER = ProviderDriverKind.make("antigravity");
+import { AntigravityProviderCapabilities } from "../../provider/acp/AntigravityConfig.ts";
 
-/** Reopening `agy` after idle injects a misleading server-restart notice, kills daemon tasks, and drops prompt-cache stickiness. */
 const ANTIGRAVITY_IDLE_TIMEOUT_MS = 30 * 60_000;
-
-const AntigravityProviderCapabilities = {
-  ...AcpProviderCapabilities,
-  sessions: {
-    ...AcpProviderCapabilities.sessions,
-    supportsModelSwitchInSession: true,
-    supportsRuntimeModeSwitchInSession: true,
-  },
-  tools: {
-    ...AcpProviderCapabilities.tools,
-    supportsMcpTools: true,
-    supportsBackgroundWait: true,
-  },
-  subagents: {
-    ...AcpProviderCapabilities.subagents,
-    supportsSubagents: true,
-  },
-} satisfies OrchestrationV2ProviderCapabilities;
+const ANTIGRAVITY_PROVIDER = ProviderDriverKind.make("antigravity");
 
 /** Thread variables reach the driver here; `makeAntigravityAcpRuntime` never reads them. */
 export type AntigravityAdapterRuntimeInput = Omit<
@@ -216,7 +198,13 @@ export function makeAntigravityAcpAdapterFlavor(
             handler(request, context).pipe(
               Effect.onExit((exit) => {
                 const served = reads.attempted(request.path, Exit.isSuccess(exit));
-                if (served === undefined || projectUpdate === undefined) return Effect.void;
+                if (
+                  served === undefined ||
+                  projectUpdate === undefined ||
+                  antigravityChildToolSessionId(served.toolCallId, served.sessionId) !== undefined
+                ) {
+                  return Effect.void;
+                }
                 return updates
                   .withPermit(
                     projectUpdate({
@@ -273,7 +261,10 @@ export function makeAntigravityAcpAdapterFlavor(
         handleSessionUpdate: (handler) => {
           projectUpdate = handler;
           return runtime.handleSessionUpdate((notification) => {
-            const update = plans(reads.repair(notification));
+            // Read repair still tracks child file reads so their fs/read_text_file RPCs stay paired.
+            const repaired = reads.repair(notification);
+            if (isAntigravityForwardedChildToolUpdate(repaired)) return Effect.void;
+            const update = plans(repaired);
             return update === undefined ? Effect.void : updates.withPermit(handler(update));
           });
         },
