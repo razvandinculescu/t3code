@@ -14,6 +14,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import {
   buildClaudeCapabilitiesProbeQueryOptions,
+  claudeUsageUnavailableFallback,
   externalClaudeUsageLimitsFromJson,
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
@@ -149,6 +150,7 @@ const writeFakeClaudeCli = Effect.fn("ClaudeCapabilitiesProbe.test.writeFakeClau
 
 function makeFakeClaudeCliSource(options: {
   readonly initialize?: unknown;
+  readonly initializeWithoutToken?: unknown;
   readonly initializeError?: string;
   readonly getSettings?: unknown;
   readonly getSettingsError?: string;
@@ -159,6 +161,7 @@ function makeFakeClaudeCliSource(options: {
     'import * as fs from "node:fs";',
     'import * as readline from "node:readline";',
     `const config = ${JSON.stringify(options)};`,
+    "if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) config.initialize = config.initializeWithoutToken ?? config.initialize;",
     "if (config.capturePath) {",
     '  const settingsIndex = process.argv.indexOf("--settings");',
     "  const settingsPath = settingsIndex >= 0 ? process.argv[settingsIndex + 1] : undefined;",
@@ -416,6 +419,39 @@ it.effect("keeps the launch --settings endpoint when Claude Code cannot report i
       getSettingsError: "Unsupported control request subtype: get_settings",
     });
     assert.equal(rejected.settingsBaseUrl, "http://127.0.0.1:1");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("fork: asks for a new sign-in when no saved login is left to read limits with", () =>
+  Effect.gen(function* () {
+    const workspace = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const messageFor = Effect.fn("ClaudeCapabilitiesProbe.test.messageFor")(function* (
+      name: string,
+      savedLogin: Record<string, string>,
+    ) {
+      const binaryPath = yield* writeFakeClaudeCli(
+        workspace,
+        name,
+        makeFakeClaudeCliSource({
+          initialize: {
+            account: { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" },
+          },
+          initializeWithoutToken: { account: { ...savedLogin, apiProvider: "firstParty" } },
+        }),
+      );
+      const capabilities = yield* probeClaudeCapabilities(
+        yield* decodeClaudeSettings({ binaryPath }),
+        { PATH: hostPath, HOME: workspace, CLAUDE_CODE_OAUTH_TOKEN: "synthetic" },
+        workspace,
+      ).pipe(Effect.provideService(HostProcess.HomeDirectory, workspace));
+      return claudeUsageUnavailableFallback(capabilities).message;
+    });
+
+    assert.include(yield* messageFor("claude-signed-out", { tokenSource: "none" }), "auth login");
+    assert.include(
+      yield* messageFor("claude-signed-in", { subscriptionType: "max" }),
+      "Retrying later",
+    );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

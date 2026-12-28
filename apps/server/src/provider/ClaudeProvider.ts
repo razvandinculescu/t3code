@@ -186,7 +186,9 @@ function isClaudeFirstPartyOAuth(input: {
 }
 
 export function claudeUsageUnavailableFallback(
-  input: Parameters<typeof isClaudeFirstPartyOAuth>[0],
+  input: Parameters<typeof isClaudeFirstPartyOAuth>[0] & {
+    readonly usageLoginMissing?: boolean;
+  },
 ): {
   readonly reason: "unsupported" | "probeFailed";
   readonly message?: string;
@@ -194,7 +196,9 @@ export function claudeUsageUnavailableFallback(
   return isClaudeFirstPartyOAuth(input)
     ? {
         reason: "probeFailed",
-        message: "Claude temporarily could not read subscription limits. Retrying later.",
+        message: input.usageLoginMissing
+          ? "Claude's saved sign-in is missing or expired. Run `claude auth login` to see limits."
+          : "Claude temporarily could not read subscription limits. Retrying later.",
       }
     : { reason: "unsupported" };
 }
@@ -422,6 +426,8 @@ export type ClaudeCapabilitiesProbe = {
   /** Undefined means get_usage failed; absent windows on success mean no subscription windows, as with API keys. */
   readonly usage?: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;
   readonly usageCheckedAt?: string;
+  /** Fork: conversations run on a setup token, and no saved login is left to read limits with. */
+  readonly usageLoginMissing?: boolean;
   /** Each settings source's `maxEffortLevel` caps; Claude Code clamps every higher effort. */
   readonly effortCapSources?: ReadonlyArray<ClaudeEffortCapSource>;
   /** `ANTHROPIC_BASE_URL` in Claude Code's merged settings (or the launch --settings one when unavailable), so launch and managed settings rank as the CLI ranks them. */
@@ -877,6 +883,7 @@ const probeClaudeCapabilities = Effect.fn("probeClaudeCapabilities")(function* (
     "usageOnly",
     true,
   ).pipe(Effect.orElseSucceed(() => undefined));
+  if (storedLogin?.tokenSource === "none") return { ...capabilities, usageLoginMissing: true };
   if (
     !storedLogin ||
     !isClaudeFirstPartyOAuth(storedLogin) ||
