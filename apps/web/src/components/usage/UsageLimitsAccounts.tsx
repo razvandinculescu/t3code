@@ -9,7 +9,13 @@ import { part, plural, T, useGT, useMessages } from "gt-react";
 import { TicketIcon } from "lucide-react";
 
 import { barColor, PaceIcon } from "./UsageLimits";
-import { AccountAvatar, AccountName, PoolSegment, UsageLimitsPooled } from "./UsageLimitsPooled";
+import {
+  AccountAvatar,
+  AccountName,
+  pickerInitials,
+  PoolSegment,
+  UsageLimitsPooled,
+} from "./UsageLimitsPooled";
 
 /** Keep account layout separate from upstream quota calculation and reset actions. */
 export function UsageLimitsAccounts({
@@ -23,16 +29,20 @@ export function UsageLimitsAccounts({
     <UsageLimitsPooled
       presentations={presentations}
       now={now}
-      renderAccounts={(accounts) => <AccountCards accounts={accounts} now={now} />}
+      renderAccounts={(accounts) => (
+        <AccountCards accounts={accounts} presentations={presentations} now={now} />
+      )}
     />
   );
 }
 
 function AccountCards({
   accounts,
+  presentations,
   now,
 }: {
   readonly accounts: readonly LimitAccount[];
+  readonly presentations: Parameters<typeof collectLimitAccounts>[0];
   readonly now: number;
 }) {
   const gt = useGT();
@@ -50,7 +60,11 @@ function AccountCards({
               className="mb-4 min-w-0 break-inside-avoid overflow-hidden rounded-xl border border-border/70 bg-card/30"
             >
               <header className="flex min-w-0 items-center gap-3 border-b border-border/50 px-5 py-4">
-                <AccountAvatar account={account} className="size-6 shrink-0" />
+                <AccountAvatar
+                  account={account}
+                  badgeText={pickerInitials(account, presentations)}
+                  className="size-6 shrink-0"
+                />
                 <h2 className="min-w-0 flex-1 break-words text-sm font-semibold text-foreground">
                   <AccountName account={account} />
                 </h2>

@@ -13,7 +13,7 @@ it("loads project schemas and decodes snapshot monograms without native Intl.Seg
   expect(Intl.Segmenter).toBeUndefined();
 
   await import("./runtimePolyfills.ts");
-  const { ProjectMonogramText } = await import("@t3tools/contracts");
+  const { ProjectMonogramText } = await import("@t3tools/contracts/project");
   const decode = Schema.decodeUnknownSync(ProjectMonogramText);
 
   for (const text of ["T3", "É", "文書", "कि", "किखि", "e\u0301", "한", "ABC", "किखिगि"]) {

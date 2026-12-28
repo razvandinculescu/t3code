@@ -1,4 +1,4 @@
-import { TurnId } from "@t3tools/contracts";
+import { TurnId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { CodexAppServerClient } from "effect-codex-app-server/client";
@@ -9,7 +9,7 @@ interface CodexThreadSnapshot {
   readonly threadId: string;
   readonly turns: ReadonlyArray<{
     readonly id: TurnId;
-    readonly items: ReadonlyArray<CodexSchema.V2ThreadReadResponse__ThreadItem>;
+    readonly items: ReadonlyArray<CodexSchema.V2ThreadItem>;
   }>;
 }
 
@@ -19,7 +19,7 @@ const TurnsPage = Schema.Struct({
   data: Schema.Array(
     Schema.Struct({
       id: Schema.String,
-      items: Schema.Array(CodexSchema.V2ThreadReadResponse__ThreadItem),
+      items: Schema.Array(CodexSchema.V2ThreadItem),
       itemsView: Schema.optionalKey(Schema.Literal("full")),
     }),
   ),

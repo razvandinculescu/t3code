@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { TurnId } from "@t3tools/contracts";
+import { TurnId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import type * as CodexSchema from "effect-codex-app-server/schema";
