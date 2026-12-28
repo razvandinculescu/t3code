@@ -9095,6 +9095,8 @@ describe("ClaudeAdapter rollback", () => {
       yield* h.runtime.interruptTurn({
         providerThread: h.providerThread,
         providerTurnId: h.lastProviderTurn().id,
+        // Fork: Stop keeps an ordinary query alive, so these Stops ask for the CLI to close.
+        requestRuntimeRestart: true,
       });
       assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
 
@@ -9294,6 +9296,8 @@ describe("ClaudeAdapter rollback", () => {
       yield* h.runtime.interruptTurn({
         providerThread: h.providerThread,
         providerTurnId: active.providerTurn.id,
+        // Fork: Stop keeps an ordinary query alive, so these Stops ask for the CLI to close.
+        requestRuntimeRestart: true,
       });
       assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
       const turn = h.lastProviderTurn();

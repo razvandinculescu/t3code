@@ -964,10 +964,7 @@ const DEFAULT_LIMIT_NOTICE_COPY = {
 type LimitNoticeCopy = typeof DEFAULT_LIMIT_NOTICE_COPY;
 
 /** Windows read longer ago than this no longer describe the account; views hide them. */
-export function limitsOutOfDate(
-  limits: ServerProviderUsageLimits,
-  now: number | undefined,
-): boolean {
+function limitsOutOfDate(limits: ServerProviderUsageLimits, now: number | undefined): boolean {
   return now !== undefined && now - Date.parse(limits.checkedAt) > 15 * MINUTE;
 }
 
