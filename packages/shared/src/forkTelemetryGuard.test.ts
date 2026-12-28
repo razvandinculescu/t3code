@@ -14,9 +14,7 @@ const TELEMETRY_ENDPOINT =
 
 const KNOWN: Readonly<Record<string, string>> = {
   "apps/server/src/telemetry/AnalyticsService.ts|ingest.t3.codes":
-    "product analytics; fork default off, see AnalyticsService.test 'fork: sends nothing'",
-  "apps/server/src/telemetry/AnalyticsService.ts|phc_XOWci4oZP4VvLiEyrFqkFjP4CZn55mjYYBMREK5Wd6m":
-    "ingest key for the same analytics; unused while telemetry is off",
+    "product analytics and error reports; fork default tier Off, see AnalyticsService.test 'fork: sends nothing'",
   "apps/mobile/app.config.ts|u.expo.dev":
     "upstream's EAS Update project; off in the fork, see the expo-updates check below",
   "apps/mobile/app.config.ts|api.axiom.co":

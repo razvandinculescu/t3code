@@ -213,10 +213,11 @@ const paragraphCases: ReadonlyArray<{
     name: "reasoning that keeps growing without a boundary",
     reasoning: true,
     steps: [
+      // Fork: stays under the 16 characters the fork shows as a first reasoning batch.
       { at: 0, text: "Checking", shows: null },
-      { at: 500, text: "Checking the diff", shows: null },
-      { idle: 800, shows: ["Checking the diff"] },
-      { at: 900, text: "Checking the diff again", shows: null },
+      { at: 500, text: "Checking the", shows: null },
+      { idle: 800, shows: ["Checking the"] },
+      { at: 900, text: "Checking the diff", shows: null },
       { dueAt: 1_700 },
     ],
   },

@@ -58,7 +58,14 @@ const sentBy = <E>(
   program: (
     analytics: AnalyticsService.AnalyticsService["Service"],
   ) => Effect.Effect<void, E, never>,
-  { env = {}, policy, settings = {}, statuses = [204], holdFirstSend }: Harness = {},
+  // Upstream defaults to Minimal and its tests assume it; the fork guard below covers Off.
+  {
+    env = {},
+    policy,
+    settings = { telemetryTier: "minimal" },
+    statuses = [204],
+    holdFirstSend,
+  }: Harness = {},
 ) =>
   Effect.gen(function* () {
     const requests: Array<HttpClientRequest.HttpClientRequest> = [];
@@ -132,12 +139,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
             }),
           harness,
         );
-      assert.deepEqual(yield* sendOne({}), []);
+      assert.deepEqual(yield* sendOne({ settings: {} }), []);
       assert.deepEqual(
         yield* sendOne({ settings: { telemetryTierUpdatedAt: "2026-02-01T00:00:00.000Z" } }),
         [],
       );
-      assert.lengthOf(yield* sendOne({ env: { T3CODE_TELEMETRY_ENABLED: "true" } }), 1);
+      assert.lengthOf(
+        yield* sendOne({ env: { T3CODE_TELEMETRY_ENABLED: "true" }, settings: {} }),
+        1,
+      );
       assert.lengthOf(yield* sendOne({ settings: { telemetryTier: "minimal" } }), 1);
     }),
   );
@@ -378,7 +388,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           assert.equal(yield* explicit("off", "2026-01-01T00:00:00.000Z"), "off");
           assert.equal(yield* explicit("full", "2026-03-01T00:00:00.000Z"), "off");
         }),
-      { settings: { telemetryTierUpdatedAt: "2026-02-01T00:00:00.000Z" } },
+      {
+        settings: { telemetryTier: "minimal", telemetryTierUpdatedAt: "2026-02-01T00:00:00.000Z" },
+      },
     ),
   );
 
