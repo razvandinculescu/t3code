@@ -32,6 +32,26 @@ const shellCommandHighlightAtom = Atom.family((request: CommandHighlightRequest)
   ).pipe(Atom.setIdleTTL(5 * 60_000)),
 );
 
+/** Keys lines and tokens by their position in the command, and gives each line its original ending. */
+function positionedLines<Token extends { readonly content: string }>(
+  code: string,
+  lines: ReadonlyArray<ReadonlyArray<Token>>,
+) {
+  const endings = code.match(/\r?\n/gu) ?? [];
+  let offset = 0;
+  return lines.map((line, index) => {
+    const lineOffset = offset;
+    const tokens = line.map((token) => {
+      const tokenOffset = offset;
+      offset += token.content.length;
+      return { offset: tokenOffset, token };
+    });
+    const ending = endings[index] ?? "";
+    offset += ending.length;
+    return { offset: lineOffset, tokens, ending };
+  });
+}
+
 /** Mounted only for expanded commands; results reuse the bounded highlight cache. */
 export const ThreadShellCommandBlock = memo(function ThreadShellCommandBlock(props: {
   readonly command: string;
@@ -44,40 +64,30 @@ export const ThreadShellCommandBlock = memo(function ThreadShellCommandBlock(pro
   );
   const result = useAtomValue(atom);
   const highlighted = AsyncResult.isSuccess(result) ? result.value : null;
-  const endings = code.match(/\r?\n/gu) ?? [];
-  let offset = 0;
   return (
     <AppText selectable className="font-mono text-2xs leading-normal text-foreground">
       {highlighted
-        ? highlighted.map((line, index) => {
-            const lineOffset = offset;
-            const content = line.map((token) => {
-              const tokenOffset = offset;
-              offset += token.content.length;
-              const fontStyle = token.fontStyle ?? 0;
-              return (
-                <NativeText
-                  key={tokenOffset}
-                  style={{
-                    ...(token.color ? { color: token.color } : {}),
-                    fontStyle: fontStyle & 1 ? "italic" : "normal",
-                    fontWeight: fontStyle & 2 ? "700" : "400",
-                    textDecorationLine: fontStyle & 4 ? "underline" : "none",
-                  }}
-                >
-                  {token.content}
-                </NativeText>
-              );
-            });
-            const ending = endings[index] ?? "";
-            offset += ending.length;
-            return (
-              <NativeText key={lineOffset}>
-                {content}
-                {ending}
-              </NativeText>
-            );
-          })
+        ? positionedLines(code, highlighted).map((line) => (
+            <NativeText key={line.offset}>
+              {line.tokens.map(({ offset, token }) => {
+                const fontStyle = token.fontStyle ?? 0;
+                return (
+                  <NativeText
+                    key={offset}
+                    style={{
+                      ...(token.color ? { color: token.color } : {}),
+                      fontStyle: fontStyle & 1 ? "italic" : "normal",
+                      fontWeight: fontStyle & 2 ? "700" : "400",
+                      textDecorationLine: fontStyle & 4 ? "underline" : "none",
+                    }}
+                  >
+                    {token.content}
+                  </NativeText>
+                );
+              })}
+              {line.ending}
+            </NativeText>
+          ))
         : code}
     </AppText>
   );
