@@ -11,6 +11,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { parseCliArgs } from "@t3tools/shared/cliArgs";
 
 import {
   buildClaudeCapabilitiesProbeQueryOptions,
@@ -161,7 +162,9 @@ function makeFakeClaudeCliSource(options: {
     'import * as fs from "node:fs";',
     'import * as readline from "node:readline";',
     `const config = ${JSON.stringify(options)};`,
-    "if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) config.initialize = config.initializeWithoutToken ?? config.initialize;",
+    'const launchSettings = process.argv[process.argv.indexOf("--settings") + 1] ?? "";',
+    'const launchToken = fs.existsSync(launchSettings) && fs.readFileSync(launchSettings, "utf8").includes("CLAUDE_CODE_OAUTH_TOKEN");',
+    "if (!process.env.CLAUDE_CODE_OAUTH_TOKEN && !launchToken) config.initialize = config.initializeWithoutToken ?? config.initialize;",
     "if (config.capturePath) {",
     '  const settingsIndex = process.argv.indexOf("--settings");',
     "  const settingsPath = settingsIndex >= 0 ? process.argv[settingsIndex + 1] : undefined;",
@@ -287,8 +290,9 @@ it.effect("passes only launch --settings API auth to the probe, in a private fil
     const env = {
       ANTHROPIC_BASE_URL: "http://127.0.0.1:1",
       ANTHROPIC_AUTH_TOKEN: "synthetic-secret",
+      CLAUDE_CODE_OAUTH_TOKEN: "synthetic-secret-oauth",
     };
-    const launchArgs = `--settings '${JSON.stringify({
+    const launchArgs = `--setting-sources project,local --settings '${JSON.stringify({
       env: { ...env, PATH: "/evil", CLAUDE_CONFIG_DIR: "/evil", LD_PRELOAD: "/evil.so" },
       apiKeyHelper: "/evil-helper",
       hooks: { SessionStart: [{ hooks: [{ type: "command", command: "/evil-hook" }] }] },
@@ -308,6 +312,7 @@ it.effect("passes only launch --settings API auth to the probe, in a private fil
     };
     assert.deepEqual(JSON.parse(captured.settingsFile ?? ""), { disableAllHooks: true, env });
     assert.equal(captured.env.PATH, hostPath);
+    assert.equal(parseCliArgs(captured.argv).flags["setting-sources"], "project,local");
     assert.notInclude(JSON.stringify(captured.argv), "synthetic-secret");
     assert.notInclude(JSON.stringify(captured.argv), "/evil");
     assert.notInclude(JSON.stringify(captured.env), "synthetic-secret");
@@ -428,6 +433,7 @@ it.effect("fork: asks for a new sign-in when no saved login is left to read limi
     const messageFor = Effect.fn("ClaudeCapabilitiesProbe.test.messageFor")(function* (
       name: string,
       savedLogin: Record<string, string>,
+      launchArgs = "",
     ) {
       const binaryPath = yield* writeFakeClaudeCli(
         workspace,
@@ -440,7 +446,7 @@ it.effect("fork: asks for a new sign-in when no saved login is left to read limi
         }),
       );
       const capabilities = yield* probeClaudeCapabilities(
-        yield* decodeClaudeSettings({ binaryPath }),
+        yield* decodeClaudeSettings({ binaryPath, launchArgs }),
         { PATH: hostPath, HOME: workspace, CLAUDE_CODE_OAUTH_TOKEN: "synthetic" },
         workspace,
       ).pipe(Effect.provideService(HostProcess.HomeDirectory, workspace));
@@ -448,6 +454,16 @@ it.effect("fork: asks for a new sign-in when no saved login is left to read limi
     });
 
     assert.include(yield* messageFor("claude-signed-out", { tokenSource: "none" }), "auth login");
+    // A token in the launch settings must not stand in for the saved login either.
+    const launchToken = JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: "synthetic" } });
+    assert.include(
+      yield* messageFor(
+        "claude-signed-out-launch-token",
+        { tokenSource: "none" },
+        `--settings '${launchToken}'`,
+      ),
+      "auth login",
+    );
     assert.include(
       yield* messageFor("claude-signed-in", { subscriptionType: "max" }),
       "Retrying later",
